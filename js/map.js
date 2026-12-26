@@ -6,16 +6,66 @@ const MapCtrl = {
   mainMap: null,
   pickerMap: null,
   pickerMarker: null,
+  _view: null,      // where the user left the main map
+  _watchId: null,
+  _me: null,
 
   isAvailable() {
-    return typeof window.L !== 'undefined';
+    return Boolean(window.L && window.protomapsL);
   },
 
   destroyMain() {
+    if (this._watchId != null) navigator.geolocation.clearWatch(this._watchId);
+    this._watchId = null;
+    this._me = null;
     if (this.mainMap) {
+      this._view = { center: this.mainMap.getCenter(), zoom: this.mainMap.getZoom() };
       this.mainMap.remove();
       this.mainMap = null;
     }
+  },
+
+  /* Live blue dot. GPS itself needs no signal, so this works on the offline map too. */
+  toggleLocate(button) {
+    if (this._watchId != null) {
+      navigator.geolocation.clearWatch(this._watchId);
+      this._watchId = null;
+      if (this._me) this._me.remove();
+      this._me = null;
+      button.classList.remove('active');
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast(t('gpsError'), 5000);
+      return;
+    }
+    button.classList.add('active');
+    toast(t('gettingGps'));
+    this._watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!this.mainMap) return;
+        const at = [pos.coords.latitude, pos.coords.longitude];
+        if (!this._me) {
+          this._me = L.layerGroup([
+            L.circle(at, { radius: pos.coords.accuracy, color: '#2D7FF9', weight: 1, fillOpacity: 0.12, interactive: false }),
+            L.circleMarker(at, { radius: 8, color: '#FFFFFF', weight: 3, fillColor: '#2D7FF9', fillOpacity: 1, interactive: false })
+          ]).addTo(this.mainMap);
+          this.mainMap.setView(at, Math.max(this.mainMap.getZoom(), 15));
+        } else {
+          this._me.eachLayer((layer) => {
+            layer.setLatLng(at);
+            if (layer instanceof L.Circle) layer.setRadius(pos.coords.accuracy);
+          });
+        }
+      },
+      (err) => {
+        // Losing the satellites for a moment is normal; keep watching unless access was refused.
+        if (err.code !== 1 && this._me) return;
+        toast(t('gpsError'), 5000);
+        if (err.code === 1 && this._watchId != null) this.toggleLocate(button);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 }
+    );
   },
 
   destroyPicker() {
@@ -43,7 +93,7 @@ const MapCtrl = {
     if (!el) return;
 
     if (!this.isAvailable()) {
-      el.innerHTML = `<div style="padding:36px 20px;text-align:center;color:#6C5D50;">
+      el.innerHTML = `<div style="padding:36px 20px;text-align:center;color:var(--text-muted);">
         මැප් එක පෙන්වීමට අන්තර්ජාල සම්බන්ධතාවය අවශ්‍යයි. පහත කඩ ලැයිස්තුවෙන් "මැප් එකෙන් යන්න" බොත්තම භාවිතා කරන්න.
       </div>`;
       return;
@@ -55,13 +105,13 @@ const MapCtrl = {
       : DEFAULT_CENTER;
 
     this.mainMap = L.map(containerId, {
-      zoomControl: true
+      zoomControl: false,
+      maxZoom: 19
     }).setView(center, withLoc.length ? 13 : 10);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
-    }).addTo(this.mainMap);
+    L.control.zoom({ position: 'topleft' }).addTo(this.mainMap);
+    this.mainMap.attributionControl.setPrefix(false);
+    this.mainLayer = createBaseLayer().addTo(this.mainMap);
 
     const bounds = [];
 
@@ -104,8 +154,10 @@ const MapCtrl = {
       bounds.push([lat, lng]);
     });
 
-    if (bounds.length > 1) {
-      this.mainMap.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
+    if (this._view) {
+      this.mainMap.setView(this._view.center, this._view.zoom);
+    } else if (bounds.length > 1) {
+      this.mainMap.fitBounds(bounds, { paddingTopLeft: [70, 60], paddingBottomRight: [50, 40], maxZoom: 15 });
     } else if (bounds.length === 1) {
       this.mainMap.setView(bounds[0], 15);
     }
@@ -121,7 +173,7 @@ const MapCtrl = {
     if (!el) return;
 
     if (!this.isAvailable()) {
-      el.innerHTML = `<div style="padding:24px;text-align:center;color:#6C5D50;font-size:13px;">
+      el.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-muted);font-size:13px;">
         Offline: GPS බොත්තම ඔබා දැන් සිටින ස්ථානය සුරකින්න.
       </div>`;
       return;
@@ -130,12 +182,9 @@ const MapCtrl = {
     const hasInit = initialLat != null && initialLng != null;
     const start = hasInit ? [Number(initialLat), Number(initialLng)] : DEFAULT_CENTER;
 
-    this.pickerMap = L.map(containerId).setView(start, hasInit ? 16 : 11);
+    this.pickerMap = L.map(containerId, { maxZoom: 19 }).setView(start, hasInit ? 16 : 11);
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap'
-    }).addTo(this.pickerMap);
+    createBaseLayer().addTo(this.pickerMap);
 
     const setPin = (lat, lng) => {
       if (this.pickerMarker) {

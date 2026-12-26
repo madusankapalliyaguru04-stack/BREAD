@@ -36,6 +36,14 @@ function formatDisplayDate(iso) {
   return iso;
 }
 
+/* How far a delivered quantity is from the quantity planned for that day. */
+function renderVarianceBadge(deliveredQty, scheduledQty) {
+  const diff = (Number(deliveredQty) || 0) - (Number(scheduledQty) || 0);
+  if (diff > 0) return `<span class="var-badge more">▲ +${diff} ${t('varianceMore')}</span>`;
+  if (diff < 0) return `<span class="var-badge less">▼ ${diff} ${t('varianceLess')}</span>`;
+  return `<span class="var-badge match">✓ ${t('varianceMatch')}</span>`;
+}
+
 function navLinkFor(loc) {
   return `https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}`;
 }
@@ -83,15 +91,19 @@ function syncLabels() {
     el.textContent = t(key);
   });
 
-  const mobileLang = document.getElementById('lang-toggle-mobile');
-  if (mobileLang) mobileLang.textContent = getLang() === 'si' ? 'EN' : 'සිං';
+  document.getElementById('theme-toggle').title = t('toggleTheme');
+  document.getElementById('theme-toggle').setAttribute('aria-label', t('toggleTheme'));
+  document.getElementById('header-settings').title = t('navSettings');
+  document.getElementById('header-settings').setAttribute('aria-label', t('navSettings'));
+  syncPill();
 
   const titles = {
     delivery: t('titleDelivery'),
     map: t('titleMap'),
     shops: t('titleShops'),
     products: t('titleProducts'),
-    reports: t('titleReports')
+    reports: t('titleReports'),
+    settings: t('titleSettings')
   };
   document.getElementById('header-title').textContent = titles[State.tab] || 'BREAD';
   document.getElementById('header-subtitle').textContent = formatDisplayDate(State.date);
@@ -101,9 +113,22 @@ function syncLabels() {
   });
 }
 
+/* Offline / waiting-to-sync indicator in the header */
+function syncPill() {
+  const offline = !navigator.onLine;
+  const n = Cloud.pendingCount();
+  document.getElementById('offline-badge').hidden = !offline;
+  const pill = document.getElementById('sync-pill');
+  pill.hidden = !n;
+  pill.textContent = `↑ ${n}`;
+  pill.title = t('syncPending', { n });
+}
+
 /* ---------- View Router ---------- */
 function render() {
+  if (AuthView.visible()) return;
   syncLabels();
+  Cloud.ensureDay(State.date);
   const container = document.getElementById('view-container');
   if (State.tab !== 'map') MapCtrl.destroyMain();
 
@@ -112,6 +137,7 @@ function render() {
   else if (State.tab === 'shops') renderShopsView(container);
   else if (State.tab === 'products') renderProductsView(container);
   else if (State.tab === 'reports') renderReportsView(container);
+  else if (State.tab === 'settings') renderSettingsView(container);
 }
 
 /* ==========================================================================
@@ -179,6 +205,7 @@ function renderDeliveryView(container) {
                       <span>${t('suppliedQty')}: <strong>${tot.deliveredQty}</strong></span>
                       <span class="stat-return">${t('returnedQty')}: <strong>${tot.returnQty}</strong></span>
                       <span class="stat-sale">${t('todayNetSale').split(' ')[0]}: <strong>${t('currency')} ${formatMoney(tot.netSale)}</strong></span>
+                      ${rec.byName ? `<span>${t('deliveredBy')}: <strong>${escapeHtml(rec.byName)}</strong></span>` : ''}
                     </div>`
                   : `<div class="shop-card-stats">
                       <span>${dayShort} ${t('scheduledLabel')}: <strong>${scheduledTotal}</strong></span>
@@ -217,8 +244,8 @@ function renderDeliveryView(container) {
     : `<div class="empty-state">
         <svg viewBox="0 0 24 24"><path d="M4 10h16v10H4zM2 10l2-6h16l2 6M9 20v-5h6v5"/></svg>
         <h3>${t('emptyShopsTitle')}</h3>
-        <p>${t('emptyShopsDesc')}</p>
-        <button type="button" class="btn btn-primary" id="empty-add-shop-btn">${t('addShop')}</button>
+        ${Cloud.isAdmin() ? `<p>${t('emptyShopsDesc')}</p>
+        <button type="button" class="btn btn-primary" id="empty-add-shop-btn">${t('addShop')}</button>` : ''}
       </div>`;
 
   container.innerHTML = `
@@ -232,7 +259,7 @@ function renderDeliveryView(container) {
           <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
         </button>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" id="quick-add-shop-btn">+ ${t('addShop')}</button>
+      ${Cloud.isAdmin() ? `<button type="button" class="btn btn-secondary btn-sm" id="quick-add-shop-btn">+ ${t('addShop')}</button>` : ''}
     </div>
 
     <section class="summary-hero" aria-label="${t('todayNetSale')}">
@@ -281,7 +308,8 @@ function renderDeliveryView(container) {
   document.getElementById('date-prev').onclick = () => { State.date = shiftDate(State.date, -1); render(); };
   document.getElementById('date-next').onclick = () => { State.date = shiftDate(State.date, 1); render(); };
   document.getElementById('date-input').onchange = (e) => { if (e.target.value) { State.date = e.target.value; render(); } };
-  document.getElementById('quick-add-shop-btn').onclick = () => openShopModal(null);
+  const quickAdd = document.getElementById('quick-add-shop-btn');
+  if (quickAdd) quickAdd.onclick = () => openShopModal(null);
 
   const emptyBtn = document.getElementById('empty-add-shop-btn');
   if (emptyBtn) emptyBtn.onclick = () => openShopModal(null);
@@ -449,7 +477,7 @@ function openDeliveryModal(shopId) {
         <span class="footer-total-amount" id="modal-net-total">${t('currency')} 0</span>
       </div>
       <div class="footer-btn-row">
-        ${existing ? `<button type="button" class="btn btn-danger-soft" id="delete-delivery-btn">${t('delete')}</button>` : ''}
+        ${existing && Cloud.isAdmin() ? `<button type="button" class="btn btn-danger-soft" id="delete-delivery-btn">${t('delete')}</button>` : ''}
         <button type="button" class="btn btn-primary btn-block" id="save-delivery-btn">
           <svg viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></svg>
           ${t('saveDelivery')}
@@ -616,12 +644,22 @@ function renderMapView(container) {
 
   container.innerHTML = `
     <div class="map-card">
-      <div class="map-canvas" id="shops-main-map"></div>
+      <div class="map-wrap">
+        <div class="map-canvas" id="shops-main-map"></div>
+        <button type="button" class="map-locate" id="map-locate" title="${t('myLocation')}" aria-label="${t('myLocation')}">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+        </button>
+      </div>
       <div class="map-legend">
         <span><i class="legend-dot" style="background:#2A6F4E;"></i>${t('legendDone')}</span>
         <span><i class="legend-dot" style="background:#C86D1F;"></i>${t('legendPending')}</span>
         <span style="margin-left:auto;">${shops.length - missingLoc.length} / ${shops.length} GPS</span>
       </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-card-head">${t('secMap')}</div>
+      <div class="offline-map-panel" id="offline-map-panel"></div>
     </div>
 
     ${
@@ -651,6 +689,8 @@ function renderMapView(container) {
   `;
 
   MapCtrl.renderShopsMap('shops-main-map', shops, dayMap, (shopId) => openDeliveryModal(shopId));
+  document.getElementById('map-locate').onclick = (e) => MapCtrl.toggleLocate(e.currentTarget);
+  renderOfflineMapPanel(document.getElementById('offline-map-panel'));
 
   container.querySelectorAll('[data-pick-loc]').forEach((btn) => {
     btn.onclick = () => openLocationPickerModal(btn.dataset.pickLoc);
@@ -855,12 +895,13 @@ function openLocationPickerModal(shopId, afterClose = null) {
    3. SHOPS MANAGEMENT VIEW
    ========================================================================== */
 function renderShopsView(container) {
+  const canEdit = Cloud.isAdmin();
   const shops = Store.getShops();
 
   container.innerHTML = `
     <div class="section-header">
       <h2 class="section-title">${t('titleShops')} (${shops.length})</h2>
-      <button type="button" class="btn btn-primary btn-sm" id="add-shop-btn">+ ${t('addShop')}</button>
+      ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" id="add-shop-btn">+ ${t('addShop')}</button>` : ''}
     </div>
 
     ${
@@ -873,7 +914,7 @@ function renderShopsView(container) {
                 return `
                   <article class="shop-card">
                     <div class="shop-card-head">
-                      <div class="shop-card-main" data-edit-shop="${escapeHtml(s.id)}">
+                      <div class="shop-card-main" ${canEdit ? `data-edit-shop="${escapeHtml(s.id)}"` : ''}>
                         <div class="shop-stop-row">
                           <span class="stop-num">${escapeHtml(s.stopOrder || idx + 1)}</span>
                           <h3 class="shop-name">${escapeHtml(s.name)}</h3>
@@ -893,7 +934,7 @@ function renderShopsView(container) {
                     </div>
 
                     <div class="shop-card-actions">
-                      <button type="button" class="btn btn-secondary btn-sm" data-edit-shop="${escapeHtml(s.id)}">${t('edit')}</button>
+                      ${canEdit ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-shop="${escapeHtml(s.id)}">${t('edit')}</button>` : ''}
                       <button type="button" class="btn btn-soft btn-sm" data-pick-loc="${escapeHtml(s.id)}">${hasLoc ? t('updateGps') : t('saveGps')}</button>
                       ${
                         hasLoc
@@ -909,13 +950,14 @@ function renderShopsView(container) {
         : `<div class="empty-state">
             <svg viewBox="0 0 24 24"><path d="M4 10h16v10H4zM2 10l2-6h16l2 6M9 20v-5h6v5"/></svg>
             <h3>${t('emptyShopsTitle')}</h3>
-            <p>${t('emptyShopsDesc')}</p>
-            <button type="button" class="btn btn-primary" id="empty-shop-btn">${t('addShop')}</button>
+            ${canEdit ? `<p>${t('emptyShopsDesc')}</p>
+            <button type="button" class="btn btn-primary" id="empty-shop-btn">${t('addShop')}</button>` : ''}
           </div>`
     }
   `;
 
-  document.getElementById('add-shop-btn').onclick = () => openShopModal(null);
+  const addBtn = document.getElementById('add-shop-btn');
+  if (addBtn) addBtn.onclick = () => openShopModal(null);
   const eb = document.getElementById('empty-shop-btn');
   if (eb) eb.onclick = () => openShopModal(null);
 
@@ -1130,7 +1172,6 @@ function openShopModal(shopId) {
       area: document.getElementById('shop-area-input').value.trim(),
       stopOrder: Number(document.getElementById('shop-order-input').value) || undefined,
       notes: document.getElementById('shop-notes-input').value.trim(),
-      location: existing ? existing.location : null,
       defaultItems
     });
     closeModal();
@@ -1154,12 +1195,13 @@ function openShopModal(shopId) {
    4. PRODUCTS MANAGEMENT VIEW
    ========================================================================== */
 function renderProductsView(container) {
+  const canEdit = Cloud.isAdmin();
   const products = Store.getProducts();
 
   container.innerHTML = `
     <div class="section-header">
       <h2 class="section-title">${t('titleProducts')} (${products.length})</h2>
-      <button type="button" class="btn btn-primary btn-sm" id="add-prod-btn">+ ${t('addProduct')}</button>
+      ${canEdit ? `<button type="button" class="btn btn-primary btn-sm" id="add-prod-btn">+ ${t('addProduct')}</button>` : ''}
     </div>
 
     ${
@@ -1174,9 +1216,9 @@ function renderProductsView(container) {
                     <p class="product-sub">${escapeHtml(p.unit || '')}</p>
                   </div>
                   <div class="product-price">${t('currency')} ${formatMoney(p.price)}</div>
-                  <div class="product-actions">
+                  ${canEdit ? `<div class="product-actions">
                     <button type="button" class="btn btn-secondary btn-sm" data-edit-prod="${escapeHtml(p.id)}">${t('edit')}</button>
-                  </div>
+                  </div>` : ''}
                 </article>`
               )
               .join('')}
@@ -1184,13 +1226,14 @@ function renderProductsView(container) {
         : `<div class="empty-state">
             <svg viewBox="0 0 24 24"><path d="M5 13c0-4 3-7 7-7s7 3 7 7v5H5v-5zM4 18h16"/></svg>
             <h3>${t('emptyProductsTitle')}</h3>
-            <p>${t('emptyProductsDesc')}</p>
-            <button type="button" class="btn btn-primary" id="empty-prod-btn">${t('addProduct')}</button>
+            ${canEdit ? `<p>${t('emptyProductsDesc')}</p>
+            <button type="button" class="btn btn-primary" id="empty-prod-btn">${t('addProduct')}</button>` : ''}
           </div>`
     }
   `;
 
-  document.getElementById('add-prod-btn').onclick = () => openProductModal(null);
+  const addBtn = document.getElementById('add-prod-btn');
+  if (addBtn) addBtn.onclick = () => openProductModal(null);
   const eb = document.getElementById('empty-prod-btn');
   if (eb) eb.onclick = () => openProductModal(null);
 
@@ -1263,7 +1306,7 @@ function openProductModal(prodId) {
 }
 
 /* ==========================================================================
-   5. REPORTS & BACKUP VIEW
+   5. REPORTS VIEW
    ========================================================================== */
 function renderReportsView(container) {
   const summary = Store.getDaySummary(State.date);
@@ -1281,7 +1324,7 @@ function renderReportsView(container) {
         : '';
       return `
         <tr>
-          <td><strong>${escapeHtml(s.name)}</strong>${varChip}</td>
+          <td><strong>${escapeHtml(s.name)}</strong>${varChip}${rec.byName ? `<div class="cell-sub">${escapeHtml(rec.byName)}</div>` : ''}</td>
           <td class="text-right">${tot.deliveredQty}</td>
           <td class="text-right" style="color:var(--danger);">${tot.returnQty}</td>
           <td class="text-right" style="color:var(--success);font-weight:700;">${formatMoney(tot.netSale)}</td>
@@ -1380,20 +1423,6 @@ function renderReportsView(container) {
           </div>
         `
     }
-
-    <div class="table-card">
-      <div class="table-card-head">Backup & Restore</div>
-      <div style="padding:14px 15px;">
-        <p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">${t('clearSampleHint')}</p>
-        <div class="backup-actions">
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-backup-json">${t('backupJson')}</button>
-          <label class="btn btn-soft btn-sm" style="cursor:pointer;">
-            ${t('restoreJson')}
-            <input type="file" id="input-restore-json" accept="application/json" hidden />
-          </label>
-        </div>
-      </div>
-    </div>
   `;
 
   document.getElementById('rep-date-prev').onclick = () => { State.date = shiftDate(State.date, -1); render(); };
@@ -1409,26 +1438,6 @@ function renderReportsView(container) {
     const csv = Store.buildCSV(State.date);
     downloadFile(`bread-delivery-${State.date}.csv`, csv, 'text/csv;charset=utf-8;');
   };
-
-  document.getElementById('btn-backup-json').onclick = () => {
-    downloadFile(`bread-backup-${todayISO()}.json`, Store.exportJSON(), 'application/json');
-  };
-
-  document.getElementById('input-restore-json').onchange = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        Store.importJSON(String(reader.result));
-        toast(t('restoreSuccess'));
-        render();
-      } catch {
-        toast(t('restoreError'));
-      }
-    };
-    reader.readAsText(file);
-  };
 }
 
 function downloadFile(filename, content, mime) {
@@ -1442,15 +1451,82 @@ function downloadFile(filename, content, mime) {
 }
 
 /* ---------- Boot & Event Wiring ---------- */
-function initApp() {
-  Store.load();
+function openEmptyCloudModal() {
+  const local = readJSON(STORE_KEY); // what this phone had before the database was connected
+  if (!local || !Array.isArray(local.shops) || !(local.shops.length || local.products.length)) return;
+  openModal({
+    title: t('uploadTitle'),
+    bodyHtml: `<p style="margin:0 0 10px;">${t('uploadDesc', { s: local.shops.length, p: local.products.length })}</p>
+      <p style="margin:0;color:var(--text-muted);font-size:13px;">${local.shops.slice(0, 12).map((s) => escapeHtml(s.name)).join(', ')}${local.shops.length > 12 ? '…' : ''}</p>`,
+    footerHtml: `<div class="footer-btn-row">
+      <button type="button" class="btn btn-secondary" id="upload-no">${t('uploadNo')}</button>
+      <button type="button" class="btn btn-primary btn-block" id="upload-yes">${t('uploadYes')}</button></div>`
+  });
+  document.getElementById('upload-no').onclick = closeModal;
+  document.getElementById('upload-yes').onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = t('wait');
+    try {
+      await Cloud.importBackup({ deliveries: {}, ...local });
+      closeModal();
+      toast(t('uploadDone'), 4000);
+    } catch (err) {
+      console.error('Upload failed:', err);
+      btn.disabled = false;
+      btn.textContent = t('uploadYes');
+      toast(t('errOther'), 4000);
+    }
+  };
+}
 
-  document.querySelectorAll('.nav-item').forEach((btn) => {
-    btn.onclick = () => {
-      State.tab = btn.dataset.tab;
+/* Someone else's change arrived: redraw, but never under the user's fingers. */
+function refreshFromCloud() {
+  clearTimeout(refreshFromCloud._timer);
+  const el = document.activeElement;
+  const typing = el && el.closest('#view-container') && el.matches('input, select, textarea');
+  if (typing) refreshFromCloud._timer = setTimeout(refreshFromCloud, 2000);
+  else render();
+}
+
+function wireCloud() {
+  let last = Cloud.status;
+  Cloud.onStatus = () => {
+    const changed = last !== Cloud.status;
+    last = Cloud.status;
+    if (changed && Cloud.status === 'signedout') {
+      AuthView.mode = 'login';
+      State.tab = 'delivery';
+    }
+    AuthView.sync();
+    if (changed && Cloud.status !== 'ready') closeModal();
+    if (changed) {
       render();
-      window.scrollTo({ top: 0, behavior: 'instant' });
-    };
+    } else if (State.tab === 'settings') {
+      refreshFromCloud();
+    }
+  };
+  Cloud.onData = refreshFromCloud;
+  Cloud.onSync = () => {
+    syncPill();
+    syncSettingsStatus();
+  };
+  Cloud.onDenied = () => toast(t('syncDenied'), 5000);
+  Cloud.onEmpty = openEmptyCloudModal;
+  Cloud.init();
+}
+
+function initApp() {
+  wireCloud();
+  AuthView.sync();
+
+  const openTab = (tab) => {
+    State.tab = tab;
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.onclick = () => openTab(btn.dataset.tab);
   });
 
   const toggleLang = () => {
@@ -1458,7 +1534,18 @@ function initApp() {
     render();
   };
   document.getElementById('lang-toggle-desktop').onclick = toggleLang;
-  document.getElementById('lang-toggle-mobile').onclick = toggleLang;
+
+  document.getElementById('header-settings').onclick = () => openTab('settings');
+  document.getElementById('sync-pill').onclick = () => openTab('settings');
+  document.getElementById('theme-toggle').onclick = () => {
+    setTheme(isDarkTheme() ? 'light' : 'dark');
+    render();
+  };
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (getTheme() !== 'auto') return;
+    applyTheme();
+    render();
+  });
 
   document.getElementById('modal-close').onclick = closeModal;
   document.getElementById('modal-backdrop').onclick = (e) => {
@@ -1466,12 +1553,17 @@ function initApp() {
   };
 
   // Online / Offline indicator
-  const syncOnline = () => {
-    document.getElementById('offline-badge').hidden = navigator.onLine;
-  };
-  window.addEventListener('online', syncOnline);
-  window.addEventListener('offline', syncOnline);
-  syncOnline();
+  window.addEventListener('online', () => {
+    Cloud._flush();
+    if (MapCtrl.mainMap) MapCtrl.mainLayer.redraw(); // fill in tiles that were missing
+    syncPill();
+    syncSettingsStatus();
+  });
+  window.addEventListener('offline', () => {
+    syncPill();
+    syncSettingsStatus();
+  });
+  syncPill();
 
   // PWA Install Prompt
   const installBtn = document.getElementById('install-pwa-btn');
@@ -1480,7 +1572,7 @@ function initApp() {
     State.deferredInstallPrompt = e;
     installBtn.hidden = false;
   });
-  installBtn.onclick = async () => {
+  installBtn.onclick = State.install = async () => {
     if (!State.deferredInstallPrompt) return;
     State.deferredInstallPrompt.prompt();
     await State.deferredInstallPrompt.userChoice;
@@ -1490,11 +1582,22 @@ function initApp() {
 
   // Service Worker Registration with auto-update for installed PWAs
   if ('serviceWorker' in navigator) {
-    let refreshing = false;
+    let firstInstall = !navigator.serviceWorker.controller; // the very first install needs no reload
+    const reloadWhenIdle = () => {
+      // A half-filled delivery must not disappear because an update arrived.
+      const el = document.activeElement;
+      const busy = !document.getElementById('modal-backdrop').hidden
+        || OfflineMap.isRunning()
+        || (el && el.matches('input, select, textarea'));
+      if (busy) setTimeout(reloadWhenIdle, 3000);
+      else window.location.reload();
+    };
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshing) return;
-      refreshing = true;
-      window.location.reload();
+      if (firstInstall) {
+        firstInstall = false;
+        return;
+      }
+      reloadWhenIdle();
     });
     window.addEventListener('load', () => {
       navigator.serviceWorker

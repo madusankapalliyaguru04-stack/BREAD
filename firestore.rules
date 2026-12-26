@@ -1,0 +1,70 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function bakeryPath() { return /databases/$(database)/documents/meta/bakery; }
+    function role() {
+      return signedIn() && exists(userPath(request.auth.uid))
+        ? get(userPath(request.auth.uid)).data.role : 'none';
+    }
+    function isAdmin() { return role() == 'admin'; }
+    function isStaff() { return role() in ['admin', 'worker']; }
+
+    // The first account to register claims the bakery, once. It can never be changed from the app.
+    match /meta/bakery {
+      allow get: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && getAfter(userPath(request.auth.uid)).data.role == 'admin';
+    }
+
+    match /meta/settings {
+      allow get: if isStaff();
+      allow create, update: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      // Everyone registers as "pending"; only the account claiming the bakery may start as admin.
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'role', 'createdAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.name is string && request.resource.data.name.size() <= 80
+        && (request.resource.data.role == 'pending'
+            || (request.resource.data.role == 'admin'
+                && !exists(bakeryPath())
+                && getAfter(bakeryPath()).data.ownerUid == uid));
+      // An admin changes other people's roles, but never the owner's.
+      allow update: if isAdmin()
+        && uid != get(bakeryPath()).data.ownerUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+        && request.resource.data.role in ['pending', 'worker', 'admin', 'disabled'];
+    }
+
+    match /products/{id} {
+      allow read: if isStaff();
+      allow write: if isAdmin();
+    }
+
+    match /shops/{id} {
+      allow read: if isStaff();
+      allow create, delete: if isAdmin();
+      // Workers may save a shop's GPS location and nothing else.
+      allow update: if isAdmin()
+        || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['location']));
+    }
+
+    match /deliveries/{id} {
+      allow read: if isStaff();
+      allow create, update: if (isAdmin() || (isStaff() && request.resource.data.byUid == request.auth.uid))
+        && request.resource.data.date is string
+        && request.resource.data.shopId is string
+        && id == request.resource.data.date + '_' + request.resource.data.shopId;
+      allow delete: if isAdmin();
+    }
+  }
+}
