@@ -1,0 +1,232 @@
+/* Bilingual Dictionary: Sinhala (default) & English */
+const I18N = {
+  si: {
+    brandSub: 'බේකරි බෙදාහැරීම',
+    currency: 'රු.',
+    navDelivery: 'අද දවස',
+    navMap: 'මැප් එක',
+    navShops: 'කඩ',
+    navProducts: 'නිෂ්පාදන',
+    navReports: 'වාර්තා',
+
+    titleDelivery: 'අද දවසේ බෙදාහැරීම',
+    titleMap: 'කඩවල් මැප් එක',
+    titleShops: 'කඩ ලැයිස්තුව',
+    titleProducts: 'බේකරි නිෂ්පාදන',
+    titleReports: 'දෛනික වාර්තා',
+
+    todayNetSale: 'අද මුළු විකුණුම (ශුද්ධ)',
+    suppliedQty: 'දුන්නු ගණන',
+    returnedQty: 'ඉතුරු (රිටර්න්)',
+    cashCollected: 'ලැබුණු මුදල',
+    shopsDone: 'කඩ අවසන්',
+
+    searchShop: 'කඩේ නම හෝ ප්‍රදේශය සොයන්න...',
+    searchProduct: 'නිෂ්පාදනය සොයන්න...',
+    filterAll: 'සියල්ල',
+    filterPending: 'දැම්මේ නැති',
+    filterDone: 'දැම්මා',
+
+    statusDone: 'දැම්මා',
+    statusPending: 'බලාපොරොත්තු',
+    statusNoLoc: 'ලොකේෂන් නැත',
+    statusHasLoc: 'GPS ඇත',
+
+    deliverNow: 'බෙදාහරින්න',
+    editDelivery: 'වෙනස් කරන්න',
+    navigate: 'මැප් එකෙන් යන්න',
+    saveGps: 'ලොකේෂන් සුරකින්න',
+    updateGps: 'GPS වෙනස් කරන්න',
+    callShop: 'ඇමතුමක්',
+
+    addShop: 'නව කඩයක්',
+    editShop: 'කඩේ විස්තර වෙනස් කරන්න',
+    shopName: 'කඩේ නම',
+    ownerName: 'හිමිකරුගේ නම',
+    phone: 'දුරකථන අංකය',
+    area: 'ප්‍රදේශය / ලිපිනය',
+    stopOrder: 'රවුමේ අංකය',
+    notes: 'සටහන්',
+    defaultOrderTitle: 'කලින් සෙව් කරන නිෂ්පාදන (සාමාන්‍ය ඕඩරය)',
+    defaultOrderHint: 'උදේට මේ කඩේට ගියාම මෙම නිෂ්පාදන, ගණන් සහ මිල ඉබේම එයි.',
+    addDefaultItem: '+ නිෂ්පාදනයක් එක් කරන්න',
+    qtyLabel: 'ගණන',
+    priceLabel: 'මිල (රු.)',
+
+    addProduct: 'නව නිෂ්පාදනයක්',
+    editProduct: 'නිෂ්පාදනය වෙනස් කරන්න',
+    productName: 'නිෂ්පාදනයේ නම',
+    unitPrice: 'ඒකක මිල (රු.)',
+    unitLabel: 'ඒකකය (උදා: ගෙඩිය, පැකට්)',
+
+    deliveredToday: 'අද දුන්නේ',
+    returnedYesterday: 'ඊයේ ඉතුරු (රිටර්න්)',
+    netQty: 'ශුද්ධ ගණන',
+    shopNetBill: 'මේ කඩේ අද විකුණුම',
+    cashReceivedLabel: 'ලැබුණු මුදල (රු.)',
+    balanceLabel: 'හිඟ / ඉතිරි',
+    paidFull: 'ගෙවා අවසන්',
+    creditDue: 'හිඟ මුදල',
+    extraProduct: '+ වෙනත් නිෂ්පාදනයක් දාන්න',
+    saveDelivery: 'බෙදාහැරීම සුරකින්න',
+    save: 'සුරකින්න',
+    cancel: 'අවලංගු කරන්න',
+    delete: 'මකන්න',
+    edit: 'වෙනස්',
+    close: 'වසන්න',
+
+    locationPickerTitle: 'කඩේ ලොකේෂන් එක සුරකින්න',
+    useCurrentGps: 'මගේ දැන් ස්ථානය (GPS) ගන්න',
+    gpsHint: 'කඩේ ළඟ ඉඳන් ඉහත බොත්තම ඔබන්න. නැතිනම් මැප් එකේ කඩේ තියෙන තැන ටච් කරලා පින් එක තබන්න.',
+    gettingGps: 'GPS ස්ථානය ලබාගනිමින්...',
+    gpsSaved: 'ලොකේෂන් එක සාර්ථකව සුරැකුණා!',
+    gpsError: 'GPS ලබාගත නොහැක. ලොකේෂන් සේවාව (Location) ON කර ඇත්දැයි බලන්න.',
+    saveLocation: 'මෙම ස්ථානය සුරකින්න',
+    noLocationShops: 'තවම ලොකේෂන් නැති කඩ',
+    legendDone: 'අද දැම්මා',
+    legendPending: 'දැම්මේ නැති',
+
+    productSummaryTitle: 'නිෂ්පාදන අනුව අද එකතුව',
+    shopBreakdownTitle: 'කඩ අනුව විස්තරය',
+    shareWhatsApp: 'WhatsApp එකෙන් යවන්න',
+    exportCsv: 'CSV බාගන්න',
+    backupJson: 'දත්ත Backup',
+    restoreJson: 'Backup Restore',
+    clearSampleHint: 'සියලු දත්ත මෙම දුරකථනයේ ආරක්ෂිතව සුරැකේ (Offline වැඩ කරයි).',
+
+    emptyShopsTitle: 'තවම කඩ එකතු කර නැහැ',
+    emptyShopsDesc: 'පාන් දාන කඩ ටික එකතු කරලා එයාලගේ සාමාන්‍ය ඕඩරය සහ ලොකේෂන් සෙව් කරගන්න.',
+    emptyProductsTitle: 'තවම නිෂ්පාදන නැහැ',
+    emptyProductsDesc: 'ඔබේ බේකරියේ හදන පාන්, බනිස් සහ කේක් වර්ග එකතු කරන්න.',
+    emptyReports: 'මේ දවසට තවම බෙදාහැරීම් සටහන් කර නැහැ.',
+
+    confirmDeleteShop: 'මෙම කඩේ මකන්නද?',
+    confirmDeleteProduct: 'මෙම නිෂ්පාදනය මකන්නද?',
+    savedMsg: 'සුරැකුණා!',
+    deletedMsg: 'මකා දැමුණා',
+    restoreSuccess: 'දත්ත සාර්ථකව Restore වුණා!',
+    restoreError: 'වැරදි Backup ගොනුවක්.',
+    copiedMsg: 'පිටපත් කරගත්තා!'
+  },
+  en: {
+    brandSub: 'Bakery Delivery',
+    currency: 'Rs.',
+    navDelivery: 'Today',
+    navMap: 'Map',
+    navShops: 'Shops',
+    navProducts: 'Products',
+    navReports: 'Reports',
+
+    titleDelivery: "Today's Delivery",
+    titleMap: 'Shops Map',
+    titleShops: 'Shops List',
+    titleProducts: 'Bakery Products',
+    titleReports: 'Daily Reports',
+
+    todayNetSale: "Today's Net Sale",
+    suppliedQty: 'Supplied',
+    returnedQty: 'Returns',
+    cashCollected: 'Cash Collected',
+    shopsDone: 'Shops Done',
+
+    searchShop: 'Search shop or area...',
+    searchProduct: 'Search product...',
+    filterAll: 'All',
+    filterPending: 'Pending',
+    filterDone: 'Done',
+
+    statusDone: 'Delivered',
+    statusPending: 'Pending',
+    statusNoLoc: 'No GPS',
+    statusHasLoc: 'GPS Saved',
+
+    deliverNow: 'Deliver',
+    editDelivery: 'Edit Entry',
+    navigate: 'Navigate',
+    saveGps: 'Save Location',
+    updateGps: 'Update GPS',
+    callShop: 'Call',
+
+    addShop: 'Add Shop',
+    editShop: 'Edit Shop',
+    shopName: 'Shop Name',
+    ownerName: 'Owner Name',
+    phone: 'Phone Number',
+    area: 'Area / Address',
+    stopOrder: 'Route Order',
+    notes: 'Notes',
+    defaultOrderTitle: 'Default Standing Order',
+    defaultOrderHint: 'Auto-loads products, quantities and custom shop prices when delivering.',
+    addDefaultItem: '+ Add Product',
+    qtyLabel: 'Qty',
+    priceLabel: 'Price (Rs.)',
+
+    addProduct: 'Add Product',
+    editProduct: 'Edit Product',
+    productName: 'Product Name',
+    unitPrice: 'Unit Price (Rs.)',
+    unitLabel: 'Unit (e.g. Loaf, Pack)',
+
+    deliveredToday: 'Delivered Today',
+    returnedYesterday: "Yesterday's Return",
+    netQty: 'Net Qty',
+    shopNetBill: "Today's Shop Sale",
+    cashReceivedLabel: 'Cash Received (Rs.)',
+    balanceLabel: 'Balance',
+    paidFull: 'Paid in Full',
+    creditDue: 'Credit Due',
+    extraProduct: '+ Add Extra Product',
+    saveDelivery: 'Save Delivery',
+    save: 'Save',
+    cancel: 'Cancel',
+    delete: 'Delete',
+    edit: 'Edit',
+    close: 'Close',
+
+    locationPickerTitle: 'Save Shop Location',
+    useCurrentGps: 'Use Current GPS Location',
+    gpsHint: 'Tap above while standing at the shop, or tap anywhere on the map to place the pin.',
+    gettingGps: 'Getting GPS location...',
+    gpsSaved: 'Location saved successfully!',
+    gpsError: 'Could not get GPS. Check that Location Services are enabled.',
+    saveLocation: 'Save This Location',
+    noLocationShops: 'Shops Without Location',
+    legendDone: 'Delivered Today',
+    legendPending: 'Pending',
+
+    productSummaryTitle: 'Product-wise Totals',
+    shopBreakdownTitle: 'Shop Breakdown',
+    shareWhatsApp: 'Share WhatsApp',
+    exportCsv: 'Export CSV',
+    backupJson: 'Backup JSON',
+    restoreJson: 'Restore JSON',
+    clearSampleHint: 'All data is stored safely on this device and works offline.',
+
+    emptyShopsTitle: 'No shops added yet',
+    emptyShopsDesc: 'Add your delivery shops along with their usual order and GPS location.',
+    emptyProductsTitle: 'No products added yet',
+    emptyProductsDesc: 'Add your bread loaves, buns, and bakery items.',
+    emptyReports: 'No deliveries recorded for this date.',
+
+    confirmDeleteShop: 'Delete this shop?',
+    confirmDeleteProduct: 'Delete this product?',
+    savedMsg: 'Saved!',
+    deletedMsg: 'Deleted',
+    restoreSuccess: 'Data restored successfully!',
+    restoreError: 'Invalid backup file.',
+    copiedMsg: 'Copied!'
+  }
+};
+
+function getLang() {
+  return localStorage.getItem('bread_lang') || 'si';
+}
+
+function setLang(lang) {
+  localStorage.setItem('bread_lang', lang === 'en' ? 'en' : 'si');
+}
+
+function t(key) {
+  const lang = getLang();
+  return (I18N[lang] && I18N[lang][key]) || I18N.si[key] || key;
+}

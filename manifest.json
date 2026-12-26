@@ -1,0 +1,27 @@
+{
+  "name": "BREAD — බේකරි බෙදාහැරීම",
+  "short_name": "BREAD",
+  "description": "බේකරි පාන් සහ නිෂ්පාදන කඩවල් වලට බෙදාහැරීම, ඉතුරු (රිටර්න්), දෛනික විකුණුම් සහ මැප් ලොකේෂන් PWA ඇප් එක.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FAF6F0",
+  "theme_color": "#C86D1F",
+  "lang": "si",
+  "categories": ["business", "food", "productivity"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
