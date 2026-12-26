@@ -140,11 +140,14 @@ function renderDeliveryView(container) {
           const rec = dayMap[shop.id];
           const isDone = Boolean(rec);
           const tot = isDone ? Store.calcRecordTotals(rec) : null;
-          const defaultCount = (shop.defaultItems || []).length;
+          const variance = isDone ? Store.calcVariance(rec) : null;
+          const scheduledList = Store.getScheduledItemsForDate(shop, State.date);
+          const scheduledTotal = scheduledList.reduce((sum, it) => sum + (Number(it.scheduledQty) || 0), 0);
           const hasLoc = shop.location && shop.location.lat != null;
+          const dayShort = getDayLabel(getDayKeyFromISO(State.date), true);
 
           return `
-            <article class="shop-card ${isDone ? 'done' : ''}">
+            <article class="shop-card ${isDone ? 'done' : ''} ${variance && variance.hasVariance ? 'has-variance' : ''}">
               <div class="shop-card-head">
                 <div class="shop-card-main" data-deliver-shop="${escapeHtml(shop.id)}">
                   <div class="shop-stop-row">
@@ -153,12 +156,21 @@ function renderDeliveryView(container) {
                   </div>
                   <p class="shop-meta">
                     ${escapeHtml(shop.area || '')}${shop.area && shop.owner ? ' • ' : ''}${escapeHtml(shop.owner || '')}
-                    ${!shop.area && !shop.owner ? `${defaultCount} items` : ''}
+                    ${!shop.area && !shop.owner ? `${scheduledList.length} items` : ''}
                   </p>
                 </div>
-                <span class="status-badge ${isDone ? 'done' : 'pending'}">
-                  ${isDone ? `✓ ${t('statusDone')}` : t('statusPending')}
-                </span>
+                <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+                  <span class="status-badge ${isDone ? 'done' : 'pending'}">
+                    ${isDone ? `✓ ${t('statusDone')}` : t('statusPending')}
+                  </span>
+                  ${
+                    variance && variance.hasVariance
+                      ? `<span class="var-badge ${variance.totalDiff > 0 ? 'more' : 'less'}">
+                          ${variance.totalDiff > 0 ? `▲ +${variance.totalDiff}` : variance.totalDiff < 0 ? `▼ ${variance.totalDiff}` : `≠ ${variance.changedItems}`} ${t('varianceChanged')}
+                        </span>`
+                      : ''
+                  }
+                </div>
               </div>
 
               ${
@@ -169,7 +181,7 @@ function renderDeliveryView(container) {
                       <span class="stat-sale">${t('todayNetSale').split(' ')[0]}: <strong>${t('currency')} ${formatMoney(tot.netSale)}</strong></span>
                     </div>`
                   : `<div class="shop-card-stats">
-                      <span>${getLang() === 'si' ? 'සාමාන්‍ය ඕඩරය' : 'Standing order'}: <strong>${defaultCount}</strong> ${getLang() === 'si' ? 'වර්ග' : 'items'}</span>
+                      <span>${dayShort} ${t('scheduledLabel')}: <strong>${scheduledTotal}</strong></span>
                       <span>${hasLoc ? `📍 ${t('statusHasLoc')}` : `⚠ ${t('statusNoLoc')}`}</span>
                     </div>`
               }
@@ -313,18 +325,8 @@ function openDeliveryModal(shopId) {
   if (existing && Array.isArray(existing.items)) {
     items = existing.items.map((it) => ({ ...it }));
   } else {
-    // Auto-load shop's pre-saved default standing order!
-    (shop.defaultItems || []).forEach((di) => {
-      const prod = Store.getProduct(di.productId);
-      if (!prod) return;
-      items.push({
-        productId: prod.id,
-        name: prod.name,
-        price: Number(di.price != null ? di.price : prod.price) || 0,
-        deliveredQty: Number(di.qty) || 0,
-        returnQty: 0
-      });
-    });
+    // Auto-load shop's pre-saved order for TODAY'S day of the week (Mon-Sun)!
+    items = Store.getScheduledItemsForDate(shop, State.date);
   }
 
   let cashReceived = existing ? (existing.cashReceived ?? '') : '';
@@ -340,8 +342,11 @@ function openDeliveryModal(shopId) {
       .map((it, idx) => {
         const netQty = (Number(it.deliveredQty) || 0) - (Number(it.returnQty) || 0);
         const lineNet = netQty * (Number(it.price) || 0);
+        const hasSched = it.scheduledQty != null;
+        const diff = hasSched ? (Number(it.deliveredQty) || 0) - (Number(it.scheduledQty) || 0) : 0;
+        const cardVarClass = hasSched ? (diff > 0 ? 'is-more' : diff < 0 ? 'is-less' : '') : '';
         return `
-          <div class="delivery-item-card" data-row="${idx}">
+          <div class="delivery-item-card ${cardVarClass}" id="delivery-card-${idx}" data-row="${idx}">
             <div class="delivery-item-top">
               <span class="delivery-item-name">${escapeHtml(it.name)}</span>
               <div class="delivery-item-price-wrap">
@@ -352,6 +357,15 @@ function openDeliveryModal(shopId) {
                 </button>
               </div>
             </div>
+
+            ${
+              hasSched
+                ? `<div class="scheduled-row">
+                    <span>${t('scheduledLabel')}: <strong class="num">${it.scheduledQty}</strong></span>
+                    <span id="line-var-${idx}">${renderVarianceBadge(it.deliveredQty, it.scheduledQty)}</span>
+                  </div>`
+                : ''
+            }
 
             <div class="stepper-grid">
               <div class="stepper-box">
@@ -462,6 +476,17 @@ function openDeliveryModal(shopId) {
       const netEl = document.getElementById(`line-net-${idx}`);
       if (qtyEl) qtyEl.textContent = lineQty;
       if (netEl) netEl.textContent = `${t('currency')} ${formatMoney(lineNet)}`;
+
+      const varEl = document.getElementById(`line-var-${idx}`);
+      const cardEl = document.getElementById(`delivery-card-${idx}`);
+      if (varEl && it.scheduledQty != null) {
+        varEl.innerHTML = renderVarianceBadge(d, it.scheduledQty);
+      }
+      if (cardEl && it.scheduledQty != null) {
+        const diff = d - (Number(it.scheduledQty) || 0);
+        cardEl.classList.toggle('is-more', diff > 0);
+        cardEl.classList.toggle('is-less', diff < 0);
+      }
     });
 
     const totalEl = document.getElementById('modal-net-total');
@@ -641,15 +666,20 @@ function openLocationPickerModal(shopId, afterClose = null) {
 
   let pickedLat = shop.location ? shop.location.lat : null;
   let pickedLng = shop.location ? shop.location.lng : null;
+  let pickedAcc = shop.location ? shop.location.accuracy || null : null;
 
   const bodyHtml = `
     <p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${t('gpsHint')}</p>
-    <button type="button" class="btn btn-primary btn-block" id="btn-get-gps">
+    <button type="button" class="btn btn-primary btn-block" id="btn-get-gps" style="padding:13px 16px;font-size:14.5px;">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
       ${t('useCurrentGps')}
     </button>
-    <div id="gps-status" style="margin-top:8px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-      ${pickedLat != null ? `${pickedLat.toFixed(6)}, ${pickedLng.toFixed(6)}` : ''}
+    <div id="gps-status" style="margin-top:10px;font-size:12.5px;color:var(--text-muted);text-align:center;min-height:22px;">
+      ${
+        pickedLat != null
+          ? `📍 ${pickedLat.toFixed(6)}, ${pickedLng.toFixed(6)}${pickedAcc ? ` <span class="gps-accuracy-pill">±${pickedAcc}m</span>` : ''}`
+          : ''
+      }
     </div>
     <div class="picker-map-canvas" id="picker-map-el"></div>
   `;
@@ -670,41 +700,53 @@ function openLocationPickerModal(shopId, afterClose = null) {
     onClose: afterClose
   });
 
-  const updateCoordsUI = (lat, lng) => {
+  const updateCoordsUI = (lat, lng, acc = null) => {
     pickedLat = lat;
     pickedLng = lng;
+    if (acc != null) pickedAcc = Math.round(acc);
     const status = document.getElementById('gps-status');
     const saveBtn = document.getElementById('picker-save');
-    if (status) status.textContent = `📍 ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+    if (status) {
+      status.innerHTML = `📍 ${lat.toFixed(6)}, ${lng.toFixed(6)}${pickedAcc ? ` <span class="gps-accuracy-pill">${t('gpsAccuracy')} ±${pickedAcc}m</span>` : ''}`;
+    }
     if (saveBtn) saveBtn.disabled = false;
   };
 
-  MapCtrl.initPickerMap('picker-map-el', pickedLat, pickedLng, updateCoordsUI);
+  MapCtrl.initPickerMap('picker-map-el', pickedLat, pickedLng, (lat, lng) => updateCoordsUI(lat, lng, null));
 
   document.getElementById('btn-get-gps').onclick = () => {
     const status = document.getElementById('gps-status');
+    const gpsBtn = document.getElementById('btn-get-gps');
     if (!navigator.geolocation) {
       status.textContent = t('gpsError');
       return;
     }
+    gpsBtn.disabled = true;
     status.textContent = t('gettingGps');
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        const { latitude, longitude } = pos.coords;
-        updateCoordsUI(latitude, longitude);
+        const { latitude, longitude, accuracy } = pos.coords;
+        updateCoordsUI(latitude, longitude, accuracy);
         MapCtrl.movePickerPin(latitude, longitude);
+        // Save current live GPS location directly right when standing at the shop!
+        Store.updateShopLocation(shop.id, latitude, longitude, accuracy);
+        gpsBtn.disabled = false;
+        toast(`${t('gpsSaved')} (±${Math.round(accuracy)}m)`);
+        closeModal();
+        render();
       },
       () => {
+        gpsBtn.disabled = false;
         status.textContent = t('gpsError');
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   };
 
   document.getElementById('picker-cancel').onclick = () => closeModal();
   document.getElementById('picker-save').onclick = () => {
     if (pickedLat == null || pickedLng == null) return;
-    Store.updateShopLocation(shop.id, pickedLat, pickedLng);
+    Store.updateShopLocation(shop.id, pickedLat, pickedLng, pickedAcc);
     toast(t('gpsSaved'));
     closeModal();
     render();
@@ -790,10 +832,30 @@ function renderShopsView(container) {
 function openShopModal(shopId) {
   const existing = shopId ? Store.getShop(shopId) : null;
   const products = Store.getProducts();
+  let activeDay = getDayKeyFromISO(State.date);
 
   let defaultItems = existing && Array.isArray(existing.defaultItems)
-    ? existing.defaultItems.map((it) => ({ ...it }))
+    ? existing.defaultItems.map((it) => ({
+        productId: it.productId,
+        price: Number(it.price) || 0,
+        qty: Number(it.qty) || 0,
+        weeklyQty: it.weeklyQty
+          ? { ...fillWeekly(it.qty), ...it.weeklyQty }
+          : fillWeekly(it.qty)
+      }))
     : [];
+
+  const buildDayTabs = () => `
+    <div class="day-tabs" id="shop-day-tabs">
+      ${DAY_KEYS.map(
+        (dk) => `<button type="button" class="day-tab ${dk === activeDay ? 'active' : ''}" data-day-tab="${dk}">${getDayLabel(dk, true)}</button>`
+      ).join('')}
+    </div>
+    <div class="day-tab-actions">
+      <span class="day-tab-current" id="active-day-label">${getDayLabel(activeDay, false)}</span>
+      <button type="button" class="btn btn-soft btn-sm" id="copy-all-days-btn">${t('copyAllDays')}</button>
+    </div>
+  `;
 
   const buildOrderRows = () => {
     if (!products.length) {
@@ -802,7 +864,7 @@ function openShopModal(shopId) {
     return `
       <div class="default-order-head">
         <span>${t('navProducts')}</span>
-        <span>${t('qtyLabel')}</span>
+        <span>${getDayLabel(activeDay, true)} ${t('qtyLabel')}</span>
         <span>${t('priceLabel')}</span>
         <span></span>
       </div>
@@ -813,7 +875,7 @@ function openShopModal(shopId) {
             <select class="select" data-di-field="productId" data-di-idx="${idx}" style="padding:7px 8px;font-size:13px;">
               ${products.map((p) => `<option value="${escapeHtml(p.id)}" ${p.id === row.productId ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
             </select>
-            <input type="number" min="0" class="input num" data-di-field="qty" data-di-idx="${idx}" value="${row.qty}" />
+            <input type="number" min="0" class="input num" data-di-field="dayQty" data-di-idx="${idx}" value="${row.weeklyQty[activeDay] ?? 0}" />
             <input type="number" min="0" step="0.5" class="input num" data-di-field="price" data-di-idx="${idx}" value="${row.price}" />
             <button type="button" class="icon-btn" style="width:30px;height:30px;border:none;color:var(--danger);" data-di-remove="${idx}">×</button>
           </div>
@@ -856,6 +918,7 @@ function openShopModal(shopId) {
     <div class="default-order-box">
       <div style="font-weight:700;font-size:13.5px;margin-bottom:3px;">${t('defaultOrderTitle')}</div>
       <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">${t('defaultOrderHint')}</div>
+      <div id="di-day-tabs-wrap">${buildDayTabs()}</div>
       <div id="di-rows-container">${buildOrderRows()}</div>
       ${
         products.length
@@ -878,6 +941,33 @@ function openShopModal(shopId) {
     footerHtml
   });
 
+  const refreshDayUI = () => {
+    document.getElementById('di-day-tabs-wrap').innerHTML = buildDayTabs();
+    document.getElementById('di-rows-container').innerHTML = buildOrderRows();
+    bindDayTabs();
+    bindDefaultRows();
+  };
+
+  const bindDayTabs = () => {
+    document.querySelectorAll('[data-day-tab]').forEach((btn) => {
+      btn.onclick = () => {
+        activeDay = btn.dataset.dayTab;
+        refreshDayUI();
+      };
+    });
+    const copyBtn = document.getElementById('copy-all-days-btn');
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        defaultItems.forEach((it) => {
+          const val = Math.max(0, Number(it.weeklyQty[activeDay]) || 0);
+          it.weeklyQty = fillWeekly(val);
+          it.qty = val;
+        });
+        toast(t('copiedAllDays'));
+      };
+    }
+  };
+
   const bindDefaultRows = () => {
     const wrap = document.getElementById('di-rows-container');
     wrap.querySelectorAll('[data-di-field]').forEach((el) => {
@@ -892,6 +982,10 @@ function openShopModal(shopId) {
             wrap.innerHTML = buildOrderRows();
             bindDefaultRows();
           }
+        } else if (field === 'dayQty') {
+          const val = Math.max(0, Number(el.value) || 0);
+          defaultItems[idx].weeklyQty[activeDay] = val;
+          defaultItems[idx].qty = val;
         } else {
           defaultItems[idx][field] = Math.max(0, Number(el.value) || 0);
         }
@@ -905,6 +999,7 @@ function openShopModal(shopId) {
       };
     });
   };
+  bindDayTabs();
   bindDefaultRows();
 
   const addDiBtn = document.getElementById('di-add-btn');
@@ -912,7 +1007,12 @@ function openShopModal(shopId) {
     addDiBtn.onclick = () => {
       const nextProd = products.find((p) => !defaultItems.some((d) => d.productId === p.id)) || products[0];
       if (!nextProd) return;
-      defaultItems.push({ productId: nextProd.id, qty: 10, price: Number(nextProd.price) || 0 });
+      defaultItems.push({
+        productId: nextProd.id,
+        qty: 10,
+        price: Number(nextProd.price) || 0,
+        weeklyQty: fillWeekly(10)
+      });
       document.getElementById('di-rows-container').innerHTML = buildOrderRows();
       bindDefaultRows();
     };
@@ -1075,10 +1175,15 @@ function renderReportsView(container) {
   const shopRows = shops
     .filter((s) => Boolean(dayMap[s.id]))
     .map((s) => {
-      const tot = Store.calcRecordTotals(dayMap[s.id]);
+      const rec = dayMap[s.id];
+      const tot = Store.calcRecordTotals(rec);
+      const variance = Store.calcVariance(rec);
+      const varChip = variance.hasVariance
+        ? ` <span class="var-badge ${variance.totalDiff > 0 ? 'more' : 'less'}">${variance.totalDiff > 0 ? `▲ +${variance.totalDiff}` : variance.totalDiff < 0 ? `▼ ${variance.totalDiff}` : `≠ ${variance.changedItems}`}</span>`
+        : '';
       return `
         <tr>
-          <td><strong>${escapeHtml(s.name)}</strong></td>
+          <td><strong>${escapeHtml(s.name)}</strong>${varChip}</td>
           <td class="text-right">${tot.deliveredQty}</td>
           <td class="text-right" style="color:var(--danger);">${tot.returnQty}</td>
           <td class="text-right" style="color:var(--success);font-weight:700;">${formatMoney(tot.netSale)}</td>

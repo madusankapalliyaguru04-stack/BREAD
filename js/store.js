@@ -14,6 +14,36 @@ function uid(prefix = 'id') {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+
+function getDayKeyFromISO(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const jsDay = new Date(y, m - 1, d).getDay(); // 0=Sun..6=Sat
+  return DAY_KEYS[jsDay === 0 ? 6 : jsDay - 1];
+}
+
+function getDayLabel(dayKey, short = false) {
+  const map = {
+    mon: short ? 'dayMonShort' : 'dayMon',
+    tue: short ? 'dayTueShort' : 'dayTue',
+    wed: short ? 'dayWedShort' : 'dayWed',
+    thu: short ? 'dayThuShort' : 'dayThu',
+    fri: short ? 'dayFriShort' : 'dayFri',
+    sat: short ? 'daySatShort' : 'daySat',
+    sun: short ? 'daySunShort' : 'daySun'
+  };
+  return t(map[dayKey] || 'dayMon');
+}
+
+function makeWeekly(mon, tue, wed, thu, fri, sat, sun) {
+  return { mon, tue, wed, thu, fri, sat, sun };
+}
+
+function fillWeekly(val) {
+  const n = Math.max(0, Number(val) || 0);
+  return { mon: n, tue: n, wed: n, thu: n, fri: n, sat: n, sun: n };
+}
+
 function seedData() {
   const p1 = 'prod_roast_bread';
   const p2 = 'prod_sandwich_bread';
@@ -22,7 +52,7 @@ function seedData() {
   const p5 = 'prod_pol_roti';
 
   return {
-    version: 1,
+    version: 2,
     products: [
       { id: p1, name: 'රෝස් පාන්', unit: 'ගෙඩිය', price: 110 },
       { id: p2, name: 'සැන්ඩ්විච් පාන්', unit: 'ගෙඩිය', price: 140 },
@@ -41,9 +71,9 @@ function seedData() {
         notes: 'උදේ 6.30 ට කලින් දාන්න',
         location: { lat: 6.9271, lng: 79.8612, updatedAt: new Date().toISOString() },
         defaultItems: [
-          { productId: p1, qty: 20, price: 105 },
-          { productId: p3, qty: 30, price: 45 },
-          { productId: p4, qty: 15, price: 65 }
+          { productId: p1, qty: 20, price: 105, weeklyQty: makeWeekly(20, 15, 20, 15, 25, 30, 25) },
+          { productId: p3, qty: 30, price: 45, weeklyQty: makeWeekly(30, 25, 30, 25, 35, 40, 35) },
+          { productId: p4, qty: 15, price: 65, weeklyQty: makeWeekly(15, 10, 15, 10, 20, 25, 20) }
         ]
       },
       {
@@ -56,9 +86,9 @@ function seedData() {
         notes: 'රිටර්න් තියෙනවා නම් පරීක්ෂා කරන්න',
         location: { lat: 6.9147, lng: 79.8732, updatedAt: new Date().toISOString() },
         defaultItems: [
-          { productId: p1, qty: 15, price: 105 },
-          { productId: p2, qty: 10, price: 135 },
-          { productId: p5, qty: 20, price: 55 }
+          { productId: p1, qty: 15, price: 105, weeklyQty: makeWeekly(15, 15, 15, 15, 20, 25, 20) },
+          { productId: p2, qty: 10, price: 135, weeklyQty: makeWeekly(10, 10, 12, 10, 12, 15, 15) },
+          { productId: p5, qty: 20, price: 55, weeklyQty: makeWeekly(20, 20, 20, 20, 25, 30, 25) }
         ]
       },
       {
@@ -71,8 +101,8 @@ function seedData() {
         notes: '',
         location: null,
         defaultItems: [
-          { productId: p2, qty: 12, price: 135 },
-          { productId: p3, qty: 25, price: 45 }
+          { productId: p2, qty: 12, price: 135, weeklyQty: makeWeekly(12, 10, 12, 10, 15, 20, 15) },
+          { productId: p3, qty: 25, price: 45, weeklyQty: makeWeekly(25, 20, 25, 20, 30, 35, 30) }
         ]
       }
     ],
@@ -176,13 +206,14 @@ const Store = {
     this.save();
   },
 
-  updateShopLocation(shopId, lat, lng) {
+  updateShopLocation(shopId, lat, lng, accuracy = null) {
     const data = this.load();
     const shop = data.shops.find((s) => s.id === shopId);
     if (!shop) return;
     shop.location = {
       lat: Number(lat),
       lng: Number(lng),
+      accuracy: accuracy != null ? Math.round(Number(accuracy)) : null,
       updatedAt: new Date().toISOString()
     };
     this.save();
@@ -192,6 +223,59 @@ const Store = {
     const data = this.load();
     data.shops = data.shops.filter((s) => s.id !== id);
     this.save();
+  },
+
+  getItemDayQty(defaultItem, dayKey) {
+    if (defaultItem && defaultItem.weeklyQty && defaultItem.weeklyQty[dayKey] != null) {
+      return Math.max(0, Number(defaultItem.weeklyQty[dayKey]) || 0);
+    }
+    return Math.max(0, Number(defaultItem && defaultItem.qty) || 0);
+  },
+
+  getScheduledItemsForDate(shop, dateStr) {
+    const dayKey = getDayKeyFromISO(dateStr);
+    const list = [];
+    (shop.defaultItems || []).forEach((di) => {
+      const prod = this.getProduct(di.productId);
+      if (!prod) return;
+      const scheduledQty = this.getItemDayQty(di, dayKey);
+      list.push({
+        productId: prod.id,
+        name: prod.name,
+        price: Number(di.price != null ? di.price : prod.price) || 0,
+        scheduledQty,
+        deliveredQty: scheduledQty,
+        returnQty: 0
+      });
+    });
+    return list;
+  },
+
+  calcVariance(record) {
+    if (!record || !Array.isArray(record.items)) {
+      return { totalDiff: 0, changedItems: 0, hasVariance: false, moreCount: 0, lessCount: 0 };
+    }
+    let totalDiff = 0;
+    let changedItems = 0;
+    let moreCount = 0;
+    let lessCount = 0;
+    record.items.forEach((it) => {
+      if (it.scheduledQty == null) return;
+      const diff = (Number(it.deliveredQty) || 0) - (Number(it.scheduledQty) || 0);
+      if (diff !== 0) {
+        changedItems += 1;
+        totalDiff += diff;
+        if (diff > 0) moreCount += 1;
+        else lessCount += 1;
+      }
+    });
+    return {
+      totalDiff,
+      changedItems,
+      hasVariance: changedItems > 0,
+      moreCount,
+      lessCount
+    };
   },
 
   /* ---------- Deliveries ---------- */
