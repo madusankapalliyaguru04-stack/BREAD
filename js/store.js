@@ -1,4 +1,6 @@
-/* LocalStorage Data Store for BREAD Bakery Delivery PWA */
+/* LocalStorage Data Store for BREAD Bakery Delivery PWA.
+   Always synchronous. When signed in, js/cloud.js keeps it in step with the shared database:
+   every change made here is also handed to Store.onChange. */
 
 const STORE_KEY = 'bread_bakery_store_v1';
 
@@ -113,11 +115,27 @@ function seedData() {
 
 const Store = {
   _data: null,
+  _key: STORE_KEY,
+  onChange: null, // (path, type: 'set' | 'update' | 'delete', data) => void
+
+  isCloud() {
+    return this._key !== STORE_KEY;
+  },
+
+  /* Switch between this phone's own data (null) and a signed-in account's copy. */
+  use(key) {
+    this._key = key || STORE_KEY;
+    this._data = null;
+  },
+
+  _changed(path, type, data) {
+    if (this.onChange) this.onChange(path, type, data);
+  },
 
   load() {
     if (this._data) return this._data;
     try {
-      const raw = localStorage.getItem(STORE_KEY);
+      const raw = localStorage.getItem(this._key);
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && Array.isArray(parsed.products) && Array.isArray(parsed.shops)) {
@@ -129,17 +147,32 @@ const Store = {
     } catch (err) {
       console.warn('Store load error, using seed data:', err);
     }
-    this._data = seedData();
+    this._data = this.isCloud()
+      ? { version: 2, products: [], shops: [], deliveries: {}, settings: {} }
+      : seedData();
     this.save();
     return this._data;
   },
 
   save() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(this._data));
+      localStorage.setItem(this._key, JSON.stringify(this._data));
     } catch (err) {
       console.error('Store save failed:', err);
+      if (typeof toast === 'function') toast(t('storageFull'), 6000);
     }
+  },
+
+  /* ---------- Bakery details ---------- */
+  getSettings() {
+    return this.load().settings || {};
+  },
+
+  saveSettings(settings) {
+    const data = this.load();
+    data.settings = { ...data.settings, ...settings };
+    this.save();
+    this._changed('meta/settings', 'set', data.settings);
   },
 
   /* ---------- Products ---------- */
@@ -153,26 +186,28 @@ const Store = {
 
   upsertProduct(prod) {
     const data = this.load();
-    if (prod.id) {
-      const idx = data.products.findIndex((p) => p.id === prod.id);
-      if (idx >= 0) {
-        data.products[idx] = { ...data.products[idx], ...prod };
-      } else {
-        data.products.push(prod);
-      }
+    const idx = prod.id ? data.products.findIndex((p) => p.id === prod.id) : -1;
+    let saved;
+    if (idx >= 0) {
+      saved = data.products[idx] = { ...data.products[idx], ...prod };
     } else {
-      data.products.push({ ...prod, id: uid('prod') });
+      saved = { ...prod, id: prod.id || uid('prod'), createdAt: Date.now() };
+      data.products.push(saved);
     }
     this.save();
+    this._changed(`products/${saved.id}`, 'set', saved);
   },
 
   deleteProduct(id) {
     const data = this.load();
     data.products = data.products.filter((p) => p.id !== id);
-    data.shops.forEach((s) => {
-      s.defaultItems = (s.defaultItems || []).filter((it) => it.productId !== id);
+    const touched = data.shops.filter((s) => (s.defaultItems || []).some((it) => it.productId === id));
+    touched.forEach((s) => {
+      s.defaultItems = s.defaultItems.filter((it) => it.productId !== id);
     });
     this.save();
+    this._changed(`products/${id}`, 'delete');
+    touched.forEach((s) => this._changed(`shops/${s.id}`, 'set', s));
   },
 
   /* ---------- Shops ---------- */
@@ -188,22 +223,22 @@ const Store = {
 
   upsertShop(shop) {
     const data = this.load();
-    if (shop.id) {
-      const idx = data.shops.findIndex((s) => s.id === shop.id);
-      if (idx >= 0) {
-        data.shops[idx] = { ...data.shops[idx], ...shop };
-      } else {
-        data.shops.push(shop);
-      }
+    const idx = shop.id ? data.shops.findIndex((s) => s.id === shop.id) : -1;
+    let saved;
+    if (idx >= 0) {
+      saved = data.shops[idx] = { ...data.shops[idx], ...shop };
     } else {
       const maxOrder = data.shops.reduce((m, s) => Math.max(m, Number(s.stopOrder) || 0), 0);
-      data.shops.push({
+      saved = {
+        location: null,
         ...shop,
-        id: uid('shop'),
+        id: shop.id || uid('shop'),
         stopOrder: Number(shop.stopOrder) || maxOrder + 1
-      });
+      };
+      data.shops.push(saved);
     }
     this.save();
+    this._changed(`shops/${saved.id}`, 'set', saved);
   },
 
   updateShopLocation(shopId, lat, lng, accuracy = null) {
@@ -217,12 +252,14 @@ const Store = {
       updatedAt: new Date().toISOString()
     };
     this.save();
+    this._changed(`shops/${shopId}`, 'update', { location: shop.location });
   },
 
   deleteShop(id) {
     const data = this.load();
     data.shops = data.shops.filter((s) => s.id !== id);
     this.save();
+    this._changed(`shops/${id}`, 'delete');
   },
 
   getItemDayQty(defaultItem, dayKey) {
@@ -293,11 +330,14 @@ const Store = {
     if (!data.deliveries[dateStr]) {
       data.deliveries[dateStr] = {};
     }
-    data.deliveries[dateStr][shopId] = {
+    const saved = {
       ...record,
+      ...(this.isCloud() ? Cloud.author() : {}),
       updatedAt: new Date().toISOString()
     };
+    data.deliveries[dateStr][shopId] = saved;
     this.save();
+    this._changed(`deliveries/${dateStr}_${shopId}`, 'set', { ...saved, date: dateStr, shopId });
   },
 
   deleteDelivery(dateStr, shopId) {
@@ -305,6 +345,7 @@ const Store = {
     if (data.deliveries[dateStr]) {
       delete data.deliveries[dateStr][shopId];
       this.save();
+      this._changed(`deliveries/${dateStr}_${shopId}`, 'delete');
     }
   },
 
@@ -394,13 +435,23 @@ const Store = {
     return JSON.stringify(this.load(), null, 2);
   },
 
-  importJSON(rawText) {
+  parseBackup(rawText) {
     const parsed = JSON.parse(rawText);
     if (!parsed || !Array.isArray(parsed.products) || !Array.isArray(parsed.shops)) {
       throw new Error('Invalid format');
     }
     parsed.deliveries = parsed.deliveries || {};
-    this._data = parsed;
+    return parsed;
+  },
+
+  importJSON(rawText) {
+    this._data = this.parseBackup(rawText);
+    this.save();
+  },
+
+  /* Local mode only: remove everything, sample shops included. */
+  clearAll() {
+    this._data = { version: 2, products: [], shops: [], deliveries: {}, settings: this.getSettings() };
     this.save();
   },
 
@@ -440,8 +491,9 @@ const Store = {
     const shops = this.getShops();
     const dayMap = this.getDayDeliveries(dateStr);
 
+    const bakery = this.getSettings();
     const lines = [
-      `🍞 *BREAD — දෛනික බෙදාහැරීම් වාර්තාව (${dateStr})*`,
+      `🍞 *${bakery.bakeryName || 'BREAD'} — දෛනික බෙදාහැරීම් වාර්තාව (${dateStr})*`,
       `✅ කඩ ගණන: ${summary.doneCount}/${summary.totalShops}`,
       `📦 දුන්නු ගණන: ${summary.deliveredQty}`,
       `↩️ ඉතුරු (රිටර්න්): ${summary.returnQty}`,
@@ -456,6 +508,7 @@ const Store = {
       const tot = this.calcRecordTotals(rec);
       lines.push(`• ${s.name}: දුන්නේ ${tot.deliveredQty} | ඉතුරු ${tot.returnQty} | රු. ${formatMoney(tot.netSale)}`);
     });
+    if (bakery.bakeryPhone) lines.push('', `📞 ${bakery.bakeryPhone}`);
 
     return lines.join('\n');
   }

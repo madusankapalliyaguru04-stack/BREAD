@@ -10,6 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="BREAD" />
 
+  <script src="js/theme.js"></script>
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" type="image/png" href="icons/favicon-64.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
@@ -17,15 +18,18 @@
   <!-- Typography: Noto Sans Sinhala + Plus Jakarta Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <!-- crossorigin lets the service worker keep the fonts for offline use -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Sinhala:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" crossorigin="anonymous" />
 
   <!-- Leaflet Map (no API key needed) -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <link rel="stylesheet" href="js/vendor/leaflet.css" />
 
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <div class="auth-screen" id="auth-screen" hidden></div>
+
+  <div class="app-shell" hidden>
     <!-- Desktop Sidebar / Mobile Bottom Nav -->
     <nav class="app-nav" id="app-nav" aria-label="ප්‍රධාන මෙනුව">
       <div class="nav-brand">
@@ -61,6 +65,11 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
           <span data-i18n="navReports">වාර්තා</span>
         </button>
+
+        <button type="button" class="nav-item nav-item-desktop" data-tab="settings" id="nav-settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          <span data-i18n="navSettings">සෙටින්ස්</span>
+        </button>
       </div>
 
       <div class="nav-footer">
@@ -85,7 +94,13 @@
           <button type="button" class="icon-btn" id="install-pwa-btn" hidden title="ඇප් එක ස්ථාපනය කරන්න">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
           </button>
-          <button type="button" class="lang-pill" id="lang-toggle-mobile">EN</button>
+          <button type="button" class="sync-pill" id="sync-pill" hidden></button>
+          <button type="button" class="icon-btn" id="theme-toggle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+          </button>
+          <button type="button" class="icon-btn header-settings" id="header-settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
+          </button>
         </div>
       </header>
 
@@ -114,12 +129,18 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <!-- Leaflet JS -->
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="js/vendor/leaflet.js"></script>
+  <script src="js/vendor/protomaps-leaflet.js"></script>
 
   <!-- App Modules -->
   <script src="js/i18n.js"></script>
   <script src="js/store.js"></script>
+  <script src="js/offline-map.js"></script>
   <script src="js/map.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script src="js/cloud.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/settings.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
