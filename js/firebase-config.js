@@ -10,4 +10,8 @@
      appId: '...'
    };
 */
-window.BREAD_FIREBASE_CONFIG = null;
+window.BREAD_FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyAtLk_nuE1vPOlZqbIr2-5UhrPEoAUaRe0',
+  authDomain: 'bread-bakery-56a3b.firebaseapp.com',
+  projectId: 'bread-bakery-56a3b'
+};
