@@ -744,44 +744,96 @@ function openLocationPickerModal(shopId, afterClose = null) {
       render();
     };
 
+    const isStandalonePWA =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true;
+
     const showGpsError = (err) => {
       gpsBtn.disabled = false;
       const isSi = getLang() === 'si';
+      const codeInfo = err ? ` [code ${err.code}${err.message ? `: ${escapeHtml(err.message)}` : ''}]` : '';
       if (err && err.code === 1) {
-        status.innerHTML = `<div style="color:var(--danger);background:var(--danger-soft);padding:10px 12px;border-radius:10px;text-align:left;line-height:1.45;font-size:12px;">
-          <strong>${isSi ? 'Location Permission අවහිර කර ඇත.' : 'Location Permission Denied.'}</strong><br/>
+        status.innerHTML = `<div style="color:var(--danger);background:var(--danger-soft);padding:10px 12px;border-radius:10px;text-align:left;line-height:1.5;font-size:12px;">
+          <strong>${isSi ? 'Location Permission අවහිර කර ඇත.' : 'Location Permission Denied.'}</strong>${codeInfo}<br/>
           ${
             isSi
-              ? 'iPhone නම්: <b>Settings → Privacy &amp; Security → Location Services → Safari Websites → While Using the App</b> තෝරන්න. ඊට පසු මේ පිටුව Refresh කරන්න.'
-              : 'On iPhone: go to <b>Settings → Privacy &amp; Security → Location Services → Safari Websites → While Using the App</b>, then refresh.'
+              ? `iPhone ${isStandalonePWA ? '<b>Home Screen PWA</b> එකේ ' : 'එකේ '}Location enable කරන්න:<br/>
+                 1. <b>Settings → Privacy &amp; Security → Location Services → ON</b><br/>
+                 2. <b>Safari Websites → While Using the App</b> (+ <b>Precise Location: ON</b>)<br/>
+                 3. ${isStandalonePWA ? 'Safari එකෙන් ලින්ක් එක විවෘත කරල Allow දී, ආයෙ PWA එක open කරන්න.' : 'මේ පිටුව Refresh කරල නැවත ඔබන්න.'}`
+              : `Enable location on iPhone:<br/>
+                 1. <b>Settings → Privacy &amp; Security → Location Services → ON</b><br/>
+                 2. <b>Safari Websites → While Using the App</b> (+ <b>Precise Location: ON</b>)<br/>
+                 3. ${isStandalonePWA ? 'Open this link in Safari once and tap Allow, then reopen the PWA.' : 'Refresh and try again.'}`
           }
         </div>`;
       } else if (err && err.code === 3) {
-        status.innerHTML = `<span style="color:var(--danger);">${
+        status.innerHTML = `<span style="color:var(--danger);font-size:12px;">${
           isSi
-            ? 'GPS සංඥා ලබාගැනීමට කාලය ඉකුත් වුණා. එළියට ගිහින් නැවත උත්සාහ කරන්න (හෝ මැප් එකේ ටච් කරන්න).'
-            : 'GPS timed out. Try stepping outside or tap the map to place the pin.'
+            ? `GPS සංඥා ලබාගැනීමට කාලය ඉකුත් වුණා.${codeInfo} එළියට ගිහින් නැවත උත්සාහ කරන්න (හෝ මැප් එකේ ටච් කරන්න).`
+            : `GPS timed out.${codeInfo} Step outside and retry, or tap the map.`
         }</span>`;
       } else {
-        status.innerHTML = `<span style="color:var(--danger);">${t('gpsError')}</span>`;
+        status.innerHTML = `<span style="color:var(--danger);font-size:12px;">${t('gpsError')}${codeInfo}</span>`;
       }
     };
 
     gpsBtn.disabled = true;
     status.textContent = t('gettingGps');
 
+    let settled = false;
+    const finishSuccess = (pos) => {
+      if (settled) return;
+      settled = true;
+      onSuccess(pos);
+    };
+
+    const tryWatchFallback = (lastErr) => {
+      if (settled) return;
+      status.textContent = getLang() === 'si' ? 'නැවත GPS උත්සාහ කරමින්...' : 'Retrying GPS...';
+      let watchId = null;
+      const timer = setTimeout(() => {
+        if (watchId != null) navigator.geolocation.clearWatch(watchId);
+        if (!settled) {
+          settled = true;
+          showGpsError(lastErr || { code: 3, message: 'Timeout' });
+        }
+      }, 14000);
+
+      try {
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            clearTimeout(timer);
+            if (watchId != null) navigator.geolocation.clearWatch(watchId);
+            finishSuccess(pos);
+          },
+          (err2) => {
+            clearTimeout(timer);
+            if (watchId != null) navigator.geolocation.clearWatch(watchId);
+            if (!settled) {
+              settled = true;
+              showGpsError(err2);
+            }
+          },
+          { enableHighAccuracy: false, maximumAge: 60000, timeout: 12000 }
+        );
+      } catch (e) {
+        clearTimeout(timer);
+        if (!settled) {
+          settled = true;
+          showGpsError(lastErr || { code: 2, message: e.message });
+        }
+      }
+    };
+
     navigator.geolocation.getCurrentPosition(
-      onSuccess,
+      finishSuccess,
       (err) => {
-        // Retry once with standard/network accuracy if high-accuracy fails indoors on iPhone/4G
+        // On iPhone standalone PWAs, getCurrentPosition can return code 2/3 indoors; retry via watchPosition
         if (err && (err.code === 2 || err.code === 3)) {
-          status.textContent = getLang() === 'si' ? 'නැවත GPS උත්සාහ කරමින්...' : 'Retrying GPS...';
-          navigator.geolocation.getCurrentPosition(
-            onSuccess,
-            showGpsError,
-            { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
-          );
+          tryWatchFallback(err);
         } else {
+          settled = true;
           showGpsError(err);
         }
       },
@@ -1436,12 +1488,26 @@ function initApp() {
     installBtn.hidden = true;
   };
 
-  // Service Worker Registration
+  // Service Worker Registration with auto-update for installed PWAs
   if ('serviceWorker' in navigator) {
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch((err) => {
-        console.warn('SW registration failed:', err);
-      });
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') reg.update().catch(() => {});
+          });
+        })
+        .catch((err) => {
+          console.warn('SW registration failed:', err);
+        });
     });
   }
 

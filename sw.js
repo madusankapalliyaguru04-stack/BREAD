@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bread-bakery-pwa-v3';
+const CACHE_NAME = 'bread-bakery-pwa-v4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -38,31 +38,19 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Cache-first for local app shell assets
+  // Network-first for HTML/JS/CSS so installed PWAs always get the newest update when online,
+  // falling back cleanly to cache when offline!
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(event.request).then((cached) => {
-        if (cached) {
-          // Update cache in background
-          fetch(event.request)
-            .then((response) => {
-              if (response && response.status === 200) {
-                caches.open(CACHE_NAME).then((cache) => {
-                  cache.put(event.request, response.clone());
-                });
-              }
-            })
-            .catch(() => {});
-          return cached;
-        }
-        return fetch(event.request).then((response) => {
+      fetch(event.request)
+        .then((response) => {
           if (response && response.status === 200) {
             const copy = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
           }
           return response;
-        });
-      })
+        })
+        .catch(() => caches.match(event.request))
     );
     return;
   }
