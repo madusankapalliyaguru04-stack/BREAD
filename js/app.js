@@ -717,29 +717,75 @@ function openLocationPickerModal(shopId, afterClose = null) {
   document.getElementById('btn-get-gps').onclick = () => {
     const status = document.getElementById('gps-status');
     const gpsBtn = document.getElementById('btn-get-gps');
-    if (!navigator.geolocation) {
-      status.textContent = t('gpsError');
+
+    if (!window.isSecureContext && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
+      status.innerHTML = `<span style="color:var(--danger);font-weight:600;">${
+        getLang() === 'si'
+          ? 'GPS වැඩ කරන්නේ HTTPS ලින්ක් එකකින් පමණයි. GitHub Pages (https://...) ලින්ක් එකෙන් ඇප් එක විවෘත කරන්න.'
+          : 'GPS requires HTTPS. Open the app using your GitHub Pages HTTPS URL.'
+      }</span>`;
       return;
     }
+
+    if (!navigator.geolocation) {
+      status.innerHTML = `<span style="color:var(--danger);">${t('gpsError')}</span>`;
+      return;
+    }
+
+    const onSuccess = (pos) => {
+      const { latitude, longitude, accuracy } = pos.coords;
+      updateCoordsUI(latitude, longitude, accuracy);
+      MapCtrl.movePickerPin(latitude, longitude);
+      // Save current live GPS location directly right when standing at the shop!
+      Store.updateShopLocation(shop.id, latitude, longitude, accuracy);
+      gpsBtn.disabled = false;
+      toast(`${t('gpsSaved')} (±${Math.round(accuracy)}m)`);
+      closeModal();
+      render();
+    };
+
+    const showGpsError = (err) => {
+      gpsBtn.disabled = false;
+      const isSi = getLang() === 'si';
+      if (err && err.code === 1) {
+        status.innerHTML = `<div style="color:var(--danger);background:var(--danger-soft);padding:10px 12px;border-radius:10px;text-align:left;line-height:1.45;font-size:12px;">
+          <strong>${isSi ? 'Location Permission අවහිර කර ඇත.' : 'Location Permission Denied.'}</strong><br/>
+          ${
+            isSi
+              ? 'iPhone නම්: <b>Settings → Privacy &amp; Security → Location Services → Safari Websites → While Using the App</b> තෝරන්න. ඊට පසු මේ පිටුව Refresh කරන්න.'
+              : 'On iPhone: go to <b>Settings → Privacy &amp; Security → Location Services → Safari Websites → While Using the App</b>, then refresh.'
+          }
+        </div>`;
+      } else if (err && err.code === 3) {
+        status.innerHTML = `<span style="color:var(--danger);">${
+          isSi
+            ? 'GPS සංඥා ලබාගැනීමට කාලය ඉකුත් වුණා. එළියට ගිහින් නැවත උත්සාහ කරන්න (හෝ මැප් එකේ ටච් කරන්න).'
+            : 'GPS timed out. Try stepping outside or tap the map to place the pin.'
+        }</span>`;
+      } else {
+        status.innerHTML = `<span style="color:var(--danger);">${t('gpsError')}</span>`;
+      }
+    };
+
     gpsBtn.disabled = true;
     status.textContent = t('gettingGps');
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude, accuracy } = pos.coords;
-        updateCoordsUI(latitude, longitude, accuracy);
-        MapCtrl.movePickerPin(latitude, longitude);
-        // Save current live GPS location directly right when standing at the shop!
-        Store.updateShopLocation(shop.id, latitude, longitude, accuracy);
-        gpsBtn.disabled = false;
-        toast(`${t('gpsSaved')} (±${Math.round(accuracy)}m)`);
-        closeModal();
-        render();
+      onSuccess,
+      (err) => {
+        // Retry once with standard/network accuracy if high-accuracy fails indoors on iPhone/4G
+        if (err && (err.code === 2 || err.code === 3)) {
+          status.textContent = getLang() === 'si' ? 'නැවත GPS උත්සාහ කරමින්...' : 'Retrying GPS...';
+          navigator.geolocation.getCurrentPosition(
+            onSuccess,
+            showGpsError,
+            { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
+          );
+        } else {
+          showGpsError(err);
+        }
       },
-      () => {
-        gpsBtn.disabled = false;
-        status.textContent = t('gpsError');
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
     );
   };
 
